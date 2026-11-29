@@ -55,6 +55,10 @@ footer{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-conte
 .dbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;max-width:380px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
 .dbox p{margin:0 0 14px;line-height:1.45}
 .dbtn{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.seg button.out{opacity:.6;border-style:dashed}
+.seg button.pl{box-shadow:0 0 0 2px var(--rose)}
+.seg button.pl::after{content:" ▶"}
+#sstat{font-size:13px;color:var(--text)}
 </style>
 </head>
 <body>
@@ -90,6 +94,9 @@ footer{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-conte
 
 <div class="bar">
   <span class="seg"><b>2. Edit section</b><span class="seg" id="pats"></span><button id="vary" title="Copy this section into the next slot with some changes">✨ Make variation</button></span>
+  <span id="sstat"></span>
+  <button id="sadd" class="tg" hidden></button>
+  <label><input type="checkbox" id="follow"> Follow playback</label>
   <span class="sp"></span>
   <label>Dragging on a melody <select id="tool"><option value="hold">holds the note longer</option><option value="paint">paints notes</option></select></label>
 </div>
@@ -100,6 +107,7 @@ footer{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-conte
 
 <div class="bar">
   <span class="seg"><b>3. Song</b><span class="seg" id="chips"></span><span class="seg" id="adds">Add section <button>A</button><button>B</button><button>C</button><button>D</button></span></span>
+  <span class="help" style="margin:0">Play only plays the sections listed here.</span>
   <label title="The first step plays once as an intro, then the rest repeats forever"><input type="checkbox" id="intro"> First step is an intro (plays once, then the rest loops)</label>
 </div>
 
@@ -139,7 +147,7 @@ const CH=[
  {n:'Bass',c:'var(--c-bass)',w:'triangle',b:36,v:.7},
  {n:'Drums',c:'var(--c-drum)',drum:true,v:.8}
 ];
-let cp=0,song=[0,0,1,0],loopAt=0,ltest=false,solo=-1,pos=0,lp=-1,pat=0,ppos=-1,fx;
+let cp=0,song=[0,0,1,0],loopAt=0,ltest=false,solo=-1,playPat=-1,follow=false,pos=0,lp=-1,pat=0,ppos=-1,fx;
 let view='all';try{view=localStorage.getItem('chiptune-view')||'all'}catch(e){}
 const INST={
  square:{n:'Square',w:'square'},
@@ -287,7 +295,11 @@ function ph(s){
 }
 function loop(){
   if(!playing)return;
-  while(queue.length&&queue[0][1]<=ctx.currentTime){const e=queue.shift();ph(e[2]===cp?e[0]:-1);hl(e[3])}
+  while(queue.length&&queue[0][1]<=ctx.currentTime){const e=queue.shift();
+    if(follow&&solo<0&&e[2]!==cp){cp=e[2];render()}
+    ph(e[2]===cp?e[0]:-1);
+    if(e[2]!==playPat||e[3]!==lp){playPat=e[2];hl(e[3]);markPlay()}
+  }
   requestAnimationFrame(loop);
 }
 function start(){
@@ -296,7 +308,7 @@ function start(){
   timer=setInterval(sched,25);loop();$('#play').textContent=solo<0?'⏹ Stop':'▶ Play';
 }
 function stop(){
-  playing=false;solo=-1;clearInterval(timer);ph(-1);hl(-1);setTimeout(render,0);$('#play').textContent='▶ Play';
+  playing=false;solo=-1;playPat=-1;clearInterval(timer);ph(-1);hl(-1);setTimeout(render,0);$('#play').textContent='▶ Play';
 }
 const toggle=()=>{if(playing&&solo<0)stop();else{if(playing)stop();solo=-1;start()}};
 
@@ -455,15 +467,29 @@ $('#fi').onchange=async e=>{
 };
 function applyFx(f){f.dl.delayTime.value=60/+$('#tempo').value*.75;f.wt.gain.value=+$('#echo').value/100*.5;f.lp.frequency.value=800*Math.pow(25,+$('#bright').value/100)}
 function hl(i){lp=i;document.querySelectorAll('#chips button').forEach(b=>b.classList.toggle('cur',+b.dataset.i===i))}
+const hasNotes=i=>CH.some(c=>c.drum?c.P[i].some(r=>r.some(Boolean)):c.P[i].some(n=>n>=0));
+/* Shows which section is being edited, which one is playing, and which sections Play will skip. */
+function markPlay(){
+  const L='ABCD',pl=playing&&solo<0?playPat:-1;
+  document.querySelectorAll('#pats button').forEach(b=>{const i=+b.dataset.i;b.classList.toggle('pl',i===pl);b.classList.toggle('out',song.length>0&&!song.includes(i))});
+  const skipped=song.length?[0,1,2,3].filter(i=>!song.includes(i)&&hasNotes(i)):[],missing=song.length>0&&!song.includes(cp);
+  let t='Editing section '+L[cp]+(pl>=0?' \u00b7 now playing section '+L[pl]:'');
+  if(missing)t+=' \u00b7 not in your song yet, so Play skips it';
+  else if(skipped.length)t+=' \u00b7 Play skips '+skipped.map(i=>L[i]).join(', ')+' (not in song)';
+  $('#sstat').textContent=t;
+  const add=$('#sadd');add.hidden=!missing;add.textContent='Add '+L[cp]+' to song';
+}
+$('#sadd').onclick=()=>{if(song.length<16){song.push(cp);renderSong()}};
+$('#follow').onchange=e=>{follow=e.target.checked};
 function renderSong(){
   const L='ABCD',mk=(t,cls,fn,i)=>{const b=document.createElement('button');b.textContent=t;b.className=cls;if(i!==undefined)b.dataset.i=i;b.onclick=fn;return b};
   const pats=$('#pats'),chips=$('#chips');pats.innerHTML='';chips.innerHTML='';
-  for(let i=0;i<4;i++)pats.append(mk(L[i],i===cp?'on':'',()=>{cp=i;render()}));
+  for(let i=0;i<4;i++)pats.append(mk(L[i],i===cp?'on':'',()=>{cp=i;render()},i));
   song.forEach((p,i)=>chips.append(mk(L[p],i===loopAt&&i>0?'lp':'',()=>{song.splice(i,1);renderSong()},i)));
   if(loopAt>=song.length)loopAt=Math.max(0,song.length-1);
   const ic=$('#intro');ic.checked=loopAt>0;ic.disabled=song.length<2;
   if(!song.length)chips.textContent='empty (loops the pattern you are editing)';
-  hl(lp);
+  hl(lp);markPlay();
 }
 document.querySelectorAll('#adds button').forEach((b,i)=>b.onclick=()=>{if(song.length<16){song.push(i);renderSong()}});
 $('#vary').onclick=()=>{
@@ -604,6 +630,23 @@ function confirmReplace(what,go){
   $('#dok').onclick=()=>close(true);$('#dno').onclick=()=>close(false);
   d.onclick=e=>{if(e.target===d)close(false)};
 }
+/* Blank canvas: empty sections, default sounds and settings. The song order is left empty, so Play loops the section being edited. */
+function applyEmpty(){
+  curMood=null;
+  $('#tempo').value=120;$('#tv').textContent=120;$('#key').value=9;$('#scale').value='minp';
+  $('#echo').value=20;$('#bright').value=80;$('#evo').value=25;$('#swing').value=0;
+  const W=['square','pulse','triangle'],V=[.45,.3,.7,.8];
+  CH.forEach((c,i)=>{
+    c.m=false;c.st='one';c.v=V[i];if(i<3)c.w=W[i];
+    c.P=[0,1,2,3].map(()=>empty(c));c.Q=[0,1,2,3].map(()=>Array(16).fill(1));
+  });
+  CHO.forEach(a=>a.splice(0,4,0,3,4,3));
+  song=[];loopAt=0;cp=0;
+  if(fx)applyFx(fx);
+  render();toast('Blank song ready. Click squares to start writing.');
+  clean=JSON.stringify(snap());
+}
+{const b=document.createElement('button');b.textContent='Empty';b.title='Start from a blank song';b.onclick=()=>confirmReplace('a blank, empty song',applyEmpty);$('#moods').append(b)}
 Object.entries(MOODS).forEach(([k,m])=>{const b=document.createElement('button');b.textContent=m.n;b.onclick=()=>confirmReplace('a new \u201c'+m.n+'\u201d song',()=>applyMood(k));$('#moods').append(b)});
 const DORD=[5,0,3,1,4,2];
 const swingDelay=()=>+$('#swing').value/100*.33*60/+$('#tempo').value/4;
