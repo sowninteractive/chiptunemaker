@@ -59,6 +59,13 @@ footer{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-conte
 .seg button.pl{box-shadow:0 0 0 2px var(--rose)}
 .seg button.pl::after{content:" ▶"}
 #sstat{font-size:13px;color:var(--text)}
+.sbanner{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 8px;font-size:14px}
+.sbanner .big{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;background:var(--acc);color:var(--onacc);font:24px 'VT323',ui-monospace,monospace}
+.sbanner .np{color:var(--rose)}
+.sbanner .help{margin:0}
+#pats button{min-width:42px;font-size:15px;padding:6px 12px}
+.tag{font-size:12px;color:var(--rose);border:1px solid var(--rose);border-radius:99px;padding:1px 9px}
+.cell.gh:not(.on){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 55%,transparent)}
 </style>
 </head>
 <body>
@@ -97,11 +104,13 @@ footer{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-conte
   <span id="sstat"></span>
   <button id="sadd" class="tg" hidden></button>
   <label><input type="checkbox" id="follow"> Follow playback</label>
+  <label><input type="checkbox" id="ghost" checked> Show other sections’ notes</label>
   <span class="sp"></span>
   <label>Dragging on a melody <select id="tool"><option value="hold">holds the note longer</option><option value="paint">paints notes</option></select></label>
 </div>
 
 <div class="bar"><b>Show</b><span class="seg" id="vw"></span><span class="seg" id="tabs"></span></div>
+<div class="sbanner" id="sbanner"></div>
 <div class="wrap" id="board"></div>
 <p class="help">Click a square to add a note and click again to remove it. Higher rows are higher notes, and squares with a dot fit the chord. Press Space to play or stop.</p>
 
@@ -147,7 +156,7 @@ const CH=[
  {n:'Bass',c:'var(--c-bass)',w:'triangle',b:36,v:.7},
  {n:'Drums',c:'var(--c-drum)',drum:true,v:.8}
 ];
-let cp=0,song=[0,0,1,0],loopAt=0,ltest=false,solo=-1,playPat=-1,follow=false,pos=0,lp=-1,pat=0,ppos=-1,fx;
+let cp=0,song=[0,0,1,0],loopAt=0,ltest=false,solo=-1,playPat=-1,follow=false,ghost=true,pos=0,lp=-1,pat=0,ppos=-1,fx;
 let view='all';try{view=localStorage.getItem('chiptune-view')||'all'}catch(e){}
 const INST={
  square:{n:'Square',w:'square'},
@@ -335,7 +344,7 @@ function render(){
   CH.forEach((ch,ci)=>{
     if(view==='one'&&ci!==tab)return;
     const card=mk('div','trk'+(ch.m?' muted':''));card.style.setProperty('--c',ch.c);
-    const h=mk('div','th');h.append(mk('b','nm',ch.n));
+    const h=mk('div','th');h.append(mk('b','nm',ch.n));h.append(mk('span','tag','Section '+'ABCD'[cp]));
     const pl=mk('button','tg',solo===ci&&playing?'⏹ Stop':'▶ Play');pl.title='Hear just this part, looping';
     pl.onclick=()=>{if(playing&&solo===ci){stop();return}if(playing)stop();solo=ci;start();render()};
     h.append(pl);
@@ -356,7 +365,9 @@ function render(){
       for(let s=0;s<16;s++){
         const b=mk('button');
         const on=ch.drum?ch.d[r][s]:ch.s[s]===ri,tail=!ch.drum&&!on&&ch.s.some((n,k)=>k<s&&n===ri&&k+ch.q[k]>s),ct=!ch.drum&&chordPCs(CHO[cp][s>>2]).includes(notes[ri]%12);
-        b.className='cell'+(s%4===0?' b':'')+(on?' on':'')+(tail?' tail':'')+(ct?' ct':'');
+        const og=ghost?[0,1,2,3].filter(k=>k!==cp&&(ch.drum?ch.P[k][r][s]:ch.P[k][s]===ri)):[];
+        b.className='cell'+(s%4===0?' b':'')+(on?' on':'')+(tail?' tail':'')+(ct?' ct':'')+(og.length&&!on?' gh':'');
+        if(og.length)b.title='Also in section '+og.map(k=>'ABCD'[k]).join(', ');
         b.dataset.s=s;b.dataset.r=ri;b.dataset.c=ci;if(ch.drum)b.dataset.d=r;
         b.setAttribute('aria-label',ch.n+' '+(ch.drum?DRUMS[r]:noteName(notes[ri]))+' step '+(s+1));
         b.onpointerdown=()=>{
@@ -473,14 +484,22 @@ function markPlay(){
   const L='ABCD',pl=playing&&solo<0?playPat:-1;
   document.querySelectorAll('#pats button').forEach(b=>{const i=+b.dataset.i;b.classList.toggle('pl',i===pl);b.classList.toggle('out',song.length>0&&!song.includes(i))});
   const skipped=song.length?[0,1,2,3].filter(i=>!song.includes(i)&&hasNotes(i)):[],missing=song.length>0&&!song.includes(cp);
-  let t='Editing section '+L[cp]+(pl>=0?' \u00b7 now playing section '+L[pl]:'');
-  if(missing)t+=' \u00b7 not in your song yet, so Play skips it';
-  else if(skipped.length)t+=' \u00b7 Play skips '+skipped.map(i=>L[i]).join(', ')+' (not in song)';
+  let t='';
+  if(missing)t='Section '+L[cp]+' is not in your song yet, so Play skips it.';
+  else if(skipped.length)t='Play skips '+skipped.map(i=>L[i]).join(', ')+' (not in song).';
   $('#sstat').textContent=t;
   const add=$('#sadd');add.hidden=!missing;add.textContent='Add '+L[cp]+' to song';
+  const ban=$('#sbanner');ban.textContent='';
+  const big=document.createElement('span');big.className='big';big.textContent=L[cp];
+  const t1=document.createElement('b');t1.textContent='Editing section '+L[cp];
+  ban.append(big,t1);
+  if(pl>=0&&pl!==cp){const n=document.createElement('span');n.className='np';n.textContent='\u25b6 Now playing section '+L[pl];ban.append(n)}
+  else if(pl===cp){const n=document.createElement('span');n.className='np';n.textContent='\u25b6 Playing now';ban.append(n)}
+  if(ghost){const g=document.createElement('span');g.className='help';g.textContent='Faint outlines show notes from your other sections.';ban.append(g)}
 }
 $('#sadd').onclick=()=>{if(song.length<16){song.push(cp);renderSong()}};
 $('#follow').onchange=e=>{follow=e.target.checked};
+$('#ghost').onchange=e=>{ghost=e.target.checked;render()};
 function renderSong(){
   const L='ABCD',mk=(t,cls,fn,i)=>{const b=document.createElement('button');b.textContent=t;b.className=cls;if(i!==undefined)b.dataset.i=i;b.onclick=fn;return b};
   const pats=$('#pats'),chips=$('#chips');pats.innerHTML='';chips.innerHTML='';
