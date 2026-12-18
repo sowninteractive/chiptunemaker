@@ -4,7 +4,7 @@ Make retro music in the browser by clicking squares. The grid is constrained to 
 
 ![Chiptune Maker](docs/screenshot.png)
 
-**[Open Chiptune Maker →](https://sowninteractive.github.io/chiptune-maker/)**
+**[Open Chiptune Maker →](https://sowninteractive.github.io/ChiptuneMaker/)**
 
 ## What it does
 
